@@ -62,7 +62,9 @@ const versionOneSchema = `
 function writeVersionOneDatabase(path) {
   const db = new DatabaseSync(path);
   db.exec(versionOneSchema);
-  const now = "2026-09-01T00:00:00.000Z";
+  // Keep the fixture inside the undo window (UNDO_DAYS): older actions are
+  // trimmed to history lines when the store opens, which drops their records.
+  const now = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const record = (id, data, version = 1, archived = false) => ({
     id,
     version,
@@ -133,11 +135,12 @@ function writeVersionOneDatabase(path) {
     JSON.stringify({ action_id: "action-archive", replayed: false }),
   );
   db.close();
+  return now;
 }
 
 test("a schema 1 database moves image bytes out of records and history once, keeping undo working", (t) => {
   const path = tempDatabase(t);
-  writeVersionOneDatabase(path);
+  const now = writeVersionOneDatabase(path);
   const first = harness(t, path);
   assert.equal(first.store.userVersion(), 2);
   const asset = first.store.get("asset", "asset-1", true);
@@ -146,7 +149,7 @@ test("a schema 1 database moves image bytes out of records and history once, kee
   assert.equal(asset.data.byte_length, bytes.length);
   assert.equal(asset.version, 2);
   assert.equal(asset.archived, true);
-  assert.equal(asset.updated_at, "2026-09-01T00:00:00.000Z");
+  assert.equal(asset.updated_at, now);
   assert.ok(first.store.blob("asset", "asset-1").equals(bytes));
   const changes = first.store.db
     .prepare("SELECT changes FROM actions ORDER BY seq")
